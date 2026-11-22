@@ -1,0 +1,273 @@
+---
+title: OAuth 2.0とOpenID Connect
+---
+
+Webサービス同士が連携する際、「別のサービスにある自分のデータへアクセスさせたい」という場面が頻繁にある。
+しかし、相手のサービスに自分のIDとパスワードをそのまま教えてしまうと、相手がすべての操作をできるようになってしまい、パスワード変更や不正利用のリスクが生じる。
+
+この問題を解決し、パスワードを渡さずに安全な権限委譲やログイン連携を実現するためのオープンな標準規格が
+**OAuth 2.0** と **OpenID Connect（OIDC）** である。
+
+
+## OAuth 2.0
+**OAuth 2.0** は、**認可の委譲（Authorization Delegation）** を行うためのプロトコルである。
+ここで最も重要なのは、OAuth 2.0自体は「認証（ログイン）」の規格ではなく「認可（権限の受け渡し）」の規格であるという点である。
+
+### 登場する4つの役割（ロール）
+
+<table>
+  <thead>
+    <tr>
+      <th>ロール名</th>
+      <th>意味</th>
+      <th>具体例</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>リソースオーナー</strong></td>
+      <td>データ（リソース）の持ち主であるユーザー</td>
+      <td>利用者本人</td>
+    </tr>
+    <tr>
+      <td><strong>クライアント</strong></td>
+      <td>ユーザーに代わってリソースへアクセスしたいアプリケーション</td>
+      <td>連携先のWebアプリ、スマホアプリ</td>
+    </tr>
+    <tr>
+      <td><strong>認可サーバー</strong></td>
+      <td>ユーザーを認証し、同意を得た上でトークンを発行するサーバー</td>
+      <td>GoogleやGitHubの認証・同意画面のサーバー</td>
+    </tr>
+    <tr>
+      <td><strong>リソースサーバー</strong></td>
+      <td>保護されたユーザーデータを保持し、トークンを検証して返すAPIサーバー</td>
+      <td>GoogleカレンダーAPI、GitHub API</td>
+    </tr>
+  </tbody>
+</table>
+
+### トークンとスコープ
+- **スコープ（Scope）**: 「どの範囲の操作を許可するか」を表す権限の単位（例: `read:user`、カレンダーの読み取りのみ等）。
+- **アクセストークン（Access Token）**: リソースサーバーのAPIを呼び出す際に提示する、有効期限の短い許可証。
+- **リフレッシュトークン（Refresh Token）**: アクセストークンの有効期限が切れた際、ユーザーが再ログインすることなく新しいアクセストークンを再発行するために使う、比較的寿命の長いトークン。
+
+### 認可コードフロー ＋ PKCE（現在の標準）
+現在、Webアプリやモバイルアプリでユーザー操作を伴う場合に標準として使われるのが **認可コードフロー（Authorization Code Flow）**
+に **PKCE（Proof Key for Code Exchange）** を組み合わせた手順である。
+
+```mermaid
+sequenceDiagram
+    participant User as ユーザー（ブラウザ）
+    participant Client as クライアントアプリ
+    participant AuthZ as 認可サーバー
+    participant Res as リソースサーバー（API）
+
+    Client ->> Client: ランダム値 code_verifier を生成し<br/>ハッシュ化した code_challenge を作成
+    User ->> Client: 連携開始をクリック
+    Client ->> AuthZ: 認可リクエスト（client_id, scope, code_challenge 等）
+    AuthZ ->> User: ログイン画面と権限同意画面を表示
+    User ->> AuthZ: ログインしてアクセスを許可
+    AuthZ ->> Client: リダイレクトで「認可コード」を返却
+    Client ->> AuthZ: トークンリクエスト（認可コード ＋ 元の code_verifier）
+    Note over AuthZ: code_verifier のハッシュと<br/>最初の code_challenge が一致するか検証
+    AuthZ ->> Client: アクセストークン（＋リフレッシュトークン）を発行
+    Client ->> Res: APIリクエスト（Authorization: Bearer アクセストークン）
+    Res ->> Client: 保護されたデータを返却
+```
+
+### その他の主なグラントタイプと非推奨フロー
+<table>
+  <thead>
+    <tr>
+      <th>グラントタイプ</th>
+      <th>用途・状態</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>クライアントクレデンシャル</strong><br />（Client Credentials）</td>
+      <td>ユーザーの操作を介さないサーバー同士の通信（バッチ処理やバックエンド間API呼び出しなど）で使われる</td>
+    </tr>
+    <tr>
+      <td><strong>デバイス認可グラント</strong><br />（Device Authorization）</td>
+      <td>スマートTVやCLIツールなど、ブラウザ入力が困難な端末で「別端末のブラウザでコードを入力して認可する」方式</td>
+    </tr>
+    <tr>
+      <td><strong>インプリシットフロー</strong><br />（Implicit）</td>
+      <td><strong>非推奨（OAuth 2.1で廃止）</strong>。URLフラグメントにアクセストークンを直接返すため漏洩リスクが高い</td>
+    </tr>
+    <tr>
+      <td><strong>リソースオーナーパスワードクレデンシャル</strong><br />（ROPC）</td>
+      <td><strong>非推奨（OAuth 2.1で廃止）</strong>。クライアントアプリがユーザーのパスワードを直接受け取るためOAuthの本来の目的に反する</td>
+    </tr>
+  </tbody>
+</table>
+
+
+## OpenID Connect（OIDC）
+**OpenID Connect（OIDC）** は、OAuth 2.0の上に **認証（Authentication）の層** を追加した標準プロトコルである。
+
+### OAuth 2.0との主な違い
+1. リクエストの `scope` に **`openid`** を含める。
+2. 認可サーバー（OIDCでは **IdP / OP** と呼ぶ）から、アクセストークンに加えて **IDトークン（ID Token）** が発行される。
+3. IDトークンは **JWT（JSON Web Token）** 形式であり、ログインしたユーザーが誰であるかの情報と認可サーバーのデジタル署名が含まれる。
+
+### IDトークンの主なクレーム（Claim）
+<table>
+  <thead>
+    <tr>
+      <th>クレーム</th>
+      <th>意味</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>iss</code>（Issuer）</td>
+      <td>トークンを発行した認可サーバー（IdP）の識別子URL</td>
+    </tr>
+    <tr>
+      <td><code>sub</code>（Subject）</td>
+      <td>そのIdP内でユーザーを一意に識別するID（メールではなく不変なID）</td>
+    </tr>
+    <tr>
+      <td><code>aud</code>（Audience）</td>
+      <td>このトークンを受け取るべき対象クライアントのID（<code>client_id</code>）</td>
+    </tr>
+    <tr>
+      <td><code>exp</code>（Expiration Time）</td>
+      <td>トークンの有効期限（UNIXタイムスタンプ）</td>
+    </tr>
+    <tr>
+      <td><code>iat</code>（Issued At）</td>
+      <td>トークンの発行日時</td>
+    </tr>
+    <tr>
+      <td><code>nonce</code></td>
+      <td>リプレイ攻撃を防ぐため、クライアントがリクエスト時に生成して照合するランダム値</td>
+    </tr>
+  </tbody>
+</table>
+
+### UserInfoエンドポイント・Discovery・JWKS
+- **UserInfoエンドポイント**: IDトークンに含まれない追加のプロフィール情報（名前、メールアドレス等）をアクセストークンで取得するAPI。
+- **Discovery（`/.well-known/openid-configuration`）**: 認可エンドポイントやトークンエンドポイントのURL、サポートする暗号アルゴリズムなどの設定を自動取得できる標準URL。
+- **JWKS（JSON Web Key Set）**: IDトークンの署名を検証するための **公開鍵一覧** をJSON形式で配布するエンドポイント。鍵のローテーションにも対応しやすい。
+
+
+## JWT（JSON Web Token）
+**JWT** は、JSON形式のデータを安全にやり取りするためのコンパクトなトークン規格であり、IDトークンやAPIのアクセストークンとして広く使われている。
+
+### 構造
+JWTはドット（`.`）で区切られた **3つの部分** で構成され、それぞれ **Base64URL** でエンコードされている。
+
+```text
+eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiaXNzIjoiaHR0cHM6Ly9leGFtcGxlLmNvbSJ9.signature...
+└───────────── Header ─────────────┘└─────────────────────── Payload ───────────────────────┘└─ Signature ─┘
+```
+
+1. **Header**: トークンの種類（`JWT`）や署名アルゴリズム（`RS256`、`ES256` 等）が入る。
+2. **Payload**: ユーザーIDや有効期限などのクレーム（Claim）が入る。
+3. **Signature**: `Header + "." + Payload` に対して秘密鍵（または共通鍵）で生成した署名。
+
+デコードしたHeaderとPayloadの例は次のようになる。
+
+```json title="Header"
+{
+  "alg": "RS256",
+  "typ": "JWT",
+  "kid": "key-2026-01"
+}
+```
+
+```json title="Payload"
+{
+  "iss": "https://accounts.example.com",
+  "sub": "user-987654",
+  "aud": "my-client-app",
+  "iat": 1730000000,
+  "exp": 1730003600
+}
+```
+
+通常のJWT（厳密には **JWS**: JSON Web Signature）のHeaderとPayloadはBase64URLでエンコードされているだけで暗号化はされていない。
+
+- 署名の目的は **改ざん検知と発行元の確認** である。
+- トークンを手にした人は誰でも中身をデコードして読めるため、**パスワードや機密情報をPayloadに入れてはならない**。
+- 中身自体も秘匿したい場合は、暗号化トークン規格である **JWE（JSON Web Encryption）** を使用する。
+
+### JWT受け取り時に必ず検証すべき項目
+1. **署名の検証とアルゴリズムの固定**: JWKS等から取得した正しい公開鍵で署名を検証する。また、ヘッダーの `alg` を無条件に信用せず、
+  サーバー側で許可するアルゴリズムを固定して `alg: none`（署名なし）等を必ず拒否する。
+2. **`iss`（発行元）**: 想定している認可サーバーが発行したものか。
+3. **`aud`（対象者）**: 自分のサービス宛てに発行されたトークンか（他サービス向けトークンの流用防止）。
+4. **`exp`（有効期限）**: 期限切れでないか。
+
+
+## その他のオープンな認証・ディレクトリ方式
+OAuth 2.0やOIDC以外にも、用途や歴史的背景に応じて広く使われているオープンな標準方式がある。
+
+<table>
+  <thead>
+    <tr>
+      <th>方式</th>
+      <th>概要・特徴</th>
+      <th>主な利用場面</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>SAML 2.0</strong></td>
+      <td><strong>XMLベース</strong> の認証・認可連携プロトコル。OIDCより古くからあり、現在もエンタープライズ向けIdPで広く現役</td>
+      <td>企業の社内SSO、SaaSへの社員アカウント連携</td>
+    </tr>
+    <tr>
+      <td><strong>LDAP</strong></td>
+      <td>組織のユーザー・グループ・部署情報などを階層構造で検索・管理するディレクトリプロトコル</td>
+      <td>社内アカウント基盤の参照（Active Directory、OpenLDAPなど）</td>
+    </tr>
+    <tr>
+      <td><strong>Kerberos</strong></td>
+      <td>パスワードをネットワークに流さず、時刻付き「チケット」の発行と交換で認証を行うプロトコル</td>
+      <td>Windowsドメイン（Active Directory）や社内ネットワークのSSO</td>
+    </tr>
+    <tr>
+      <td><strong>SCIM</strong></td>
+      <td>IdPと各SaaS間でユーザーやグループの追加・更新・削除（プロビジョニング）を自動同期するREST API規格</td>
+      <td>入退社に伴うSaaSアカウントの自動発行・自動無効化</td>
+    </tr>
+    <tr>
+      <td><strong>FIDO2 / WebAuthn / パスキー</strong></td>
+      <td><strong>公開鍵暗号</strong> を使ったパスワードレス認証の標準規格。生体認証や端末のPINで秘密鍵をアンロックして署名する</td>
+      <td>フィッシングに強い次世代のログイン方式</td>
+    </tr>
+  </tbody>
+</table>
+
+### パスキー（FIDO2 / WebAuthn）の仕組み
+従来のパスワードやTOTPは、ユーザーが偽のログインサイト（フィッシングサイト）に騙されて入力してしまうと突破される弱点があった。
+**パスキー** は公開鍵暗号を使うことで、この弱点を根本から解消する。
+
+1. 登録時、端末（またはパスワードマネージャ）が **そのサイト専用の鍵ペア** を生成し、**公開鍵** のみをサーバーに保存する。**秘密鍵** は端末外に出ない。
+2. ログイン時、サーバーがランダムなチャレンジ値を送る。
+3. ブラウザやOSは **現在アクセスしているドメイン（オリジン）** を確認し、生体認証等で本人の同意を得た上で、そのドメインに対応する秘密鍵でチャレンジ値に署名して返す。
+4. フィッシングサイトは正規サイトとドメインが異なるため、正規の秘密鍵を使った署名処理そのものが発動せず、**原理的にフィッシング攻撃が成立しない**。
+
+<details>
+<summary>確認例: JWTのペイロードをコマンドラインでデコードする</summary>
+
+JWTの2番目のブロック（Payload）はBase64URL形式であるため、コマンドライン上で簡単に中身を読むことができる（これは署名ありでも中身が暗号化されていないことの確認にもなる）。
+
+```bash
+# 例としてダミーのJWT文字列を変数に設定
+user@host-vm:~$ TOKEN="eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEyMyIsIm5hbWUiOiJUYXJvIiwiZXhwIjoxODAwMDAwMDAwfQ.dummy-sig"
+
+# 2番目のパートを取り出し、Base64URL(-, _)を通常のBase64(+, /)に変換してデコード
+user@host-vm:~$ echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | awk '{ while (length($0) % 4 != 0) $0 = $0 "="; print }' | base64 -d
+{"sub":"user-123","name":"Taro","exp":1800000000}
+```
+
+GUIで確認したい場合は、[jwt.io](https://jwt.io/) などのデバッガーに貼り付けることでもHeader・Payloadの構造を視覚的に確認できる
+（※実運用の本番シークレットや有効なトークンは外部サイトに貼り付けないよう注意する）。
+
+</details>

@@ -95,6 +95,29 @@ export default defineConfig({
                                 }
                             ]
                         },
+                        {
+                            label: '第5回',
+                            items: [
+                                {
+                                    slug: 'container-basics/part-5'
+                                },
+                                {
+                                    slug: 'container-basics/part-5/authn-authz'
+                                },
+                                {
+                                    slug: 'container-basics/part-5/cryptography'
+                                },
+                                {
+                                    slug: 'container-basics/part-5/tls-pki'
+                                },
+                                {
+                                    slug: 'container-basics/part-5/pqc'
+                                },
+                                {
+                                    slug: 'container-basics/part-5/oauth-oidc'
+                                }
+                            ]
+                        },
                     ]
                 },
                 {

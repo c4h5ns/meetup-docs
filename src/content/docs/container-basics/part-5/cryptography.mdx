@@ -1,0 +1,241 @@
+---
+title: 暗号技術の基礎
+---
+
+暗号技術で守りたい性質は主に以下に分類される。
+
+- **機密性（Confidentiality）**: 許可された人以外に内容を読まれないこと
+- **完全性（Integrity）**: データが途中で改ざんされていないこと
+- **真正性（Authenticity）**: 本当にその送信者（本人）から送られたものであること
+- **否認防止（Non-repudiation）**: 送信者が「自分は送っていない」と後から否定できないこと（第三者に対しても証明できること）
+
+<table>
+  <thead>
+    <tr>
+      <th>技術</th>
+      <th>主な目的</th>
+      <th>使う鍵</th>
+      <th>守れる性質</th>
+      <th>代表例</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>ハッシュ関数</strong></td>
+      <td>データの指紋生成、改ざん検知</td>
+      <td>なし</td>
+      <td>完全性</td>
+      <td>SHA-256, SHA-3</td>
+    </tr>
+    <tr>
+      <td><strong>MAC</strong></td>
+      <td>鍵を共有する二者間での改ざん検知・送信元確認</td>
+      <td>共通鍵</td>
+      <td>完全性・真正性</td>
+      <td>HMAC-SHA256</td>
+    </tr>
+    <tr>
+      <td><strong>共通鍵暗号</strong></td>
+      <td>高速なデータの秘匿（AEADは完全性も保証）</td>
+      <td>共通鍵</td>
+      <td>機密性（AEADは+完全性・真正性）</td>
+      <td>AES-GCM, ChaCha20-Poly1305</td>
+    </tr>
+    <tr>
+      <td><strong>公開鍵暗号（暗号化・鍵交換）</strong></td>
+      <td>事前の鍵共有なしでの秘匿・共通鍵の受け渡し</td>
+      <td>公開鍵と秘密鍵</td>
+      <td>機密性</td>
+      <td>RSA-OAEP, ECDH, X25519</td>
+    </tr>
+    <tr>
+      <td><strong>デジタル署名</strong></td>
+      <td>改ざん検知、送信者の証明</td>
+      <td>公開鍵と秘密鍵</td>
+      <td>完全性、真正性、否認防止</td>
+      <td>RSA-PSS, ECDSA, Ed25519</td>
+    </tr>
+    <tr>
+      <td><strong>証明書</strong></td>
+      <td>「この公開鍵の持ち主は誰か」を第三者が保証する</td>
+      <td>CAの署名</td>
+      <td>公開鍵と所有者の結びつきの信頼</td>
+      <td>X.509（TLS証明書など）</td>
+    </tr>
+  </tbody>
+</table>
+
+> **用語の補足（「証明」の書き分け）**  
+> 日本語では「本人証明（認証）」「デジタル証明書（X.509）」「署名の検証」のように「証明」という言葉が複数の意味で使われやすい。本資料では、本人確認を **認証**、CAが公開鍵の持ち主を保証するデータ構造を **証明書**、秘密鍵の所有を示す処理を **デジタル署名** として区別して記述する。
+
+
+## ハッシュ関数
+**ハッシュ関数（暗号学的ハッシュ関数）** は、任意の長さの入力データから **固定長の値（ハッシュ値 / ダイジェスト）** を計算する関数である。
+
+主な性質は次の通りである。
+- **一方向性**: ハッシュ値から元の入力データを逆算することは事実上不可能。
+- **決定性**: 同じ入力からは常に同じハッシュ値が得られるが、入力が1ビットでも変わると全く異なる値になる。
+- **衝突耐性**: 同じハッシュ値になる異なる2つの入力を見つけることが計算量的に極めて困難。
+
+```bash
+user@host-vm:~$ echo -n "hello" | sha256sum
+2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824  -
+
+user@host-vm:~$ echo -n "hello!" | sha256sum
+ce06092fb948d9ffac7d1a376e404b26b7575bcc11ee05a4615fef4fec3a308b  -
+```
+
+なお、**MD5** や **SHA-1** はすでに衝突攻撃が可能となっており、現在は非推奨である。
+新規のシステムでは **SHA-256** などのSHA-2ファミリーや **SHA-3** を使用する。
+
+
+## MAC（メッセージ認証コード）
+ハッシュ関数単体では鍵を使わないため、攻撃者がデータとハッシュ値の両方を差し替えると改ざんを見抜けない。
+そこで、送信者と受信者で **共通鍵** を共有し、データと鍵から計算した認証タグを付与するのが **MAC（Message Authentication Code）** である。
+代表的な方式が **HMAC（Hash-based MAC）** である。
+
+- 共通鍵を知らない第三者は正しいMAC値を作れないため、**完全性** と **真正性** を確認できる。
+- ただし、**受信者も同じ共通鍵を持っている** ため、「送信者が作ったのか、受信者が自分で作ったのか」を第三者に対して証明することはできない
+（**否認防止はない**）。
+
+
+## 共通鍵暗号
+暗号化と復号に **同じ1つの鍵（共通鍵）** を使う方式である。計算が極めて高速であり、大きなデータ本体の暗号化はすべて共通鍵暗号が担う。
+
+### AEAD（認証付き暗号）
+現代の共通鍵暗号では、単に内容を隠す（暗号化する）だけでなく、改ざん検知も同時に行う **AEAD（Authenticated Encryption with Associated Data）** を使うのが標準である。
+
+- 代表例: **AES-GCM**、**ChaCha20-Poly1305**
+- 暗号文が途中で1ビットでも改ざんされていた場合、復号処理そのものが失敗してデータを拒否できる。
+
+
+## 公開鍵暗号
+公開鍵暗号は、数学的に結びついた **2つの異なる鍵のペア** を使う方式である。
+
+- **公開鍵（Public Key）**: 誰にでも公開・配布してよい鍵
+- **秘密鍵（Private Key）**: 所有者だけが厳重に保管し、決して外に出さない鍵
+
+### 暗号化と鍵交換
+公開鍵暗号を「データの秘匿」や「鍵の共有」に使う場合、次の2つのパターンがある。
+
+1. **公開鍵による暗号化（RSA-OAEP など）**: 送信者は受信者の **公開鍵** でデータを暗号化し、受信者だけが自分の **秘密鍵** で復号する。
+2. **鍵交換プロトコル（DH / ECDH / X25519）**: 双方が一時的な鍵ペアを作り、お互いの公開鍵を交換して計算することで、盗聴者が通信をすべて見ていても同じ共通鍵を共有できる。
+
+### ハイブリッド暗号
+公開鍵暗号は計算コストが高く、大きなデータの暗号化には向かない（またRSAなどは暗号化できるデータ長に上限がある）。
+そのため実際のシステムでは、**公開鍵暗号（または鍵交換）で一時的な共通鍵を安全に共有し、実際のデータ本体はその共通鍵を使って共通鍵暗号で暗号化する** という **ハイブリッド暗号** が使われる。
+
+```mermaid
+sequenceDiagram
+    participant Sender as 送信者（Alice）
+    participant Receiver as 受信者（Bob）
+
+    Note over Receiver: 公開鍵と秘密鍵のペアを保持
+    Receiver ->> Sender: 公開鍵を送付
+    Note over Sender: ランダムな共通鍵を生成
+    Sender ->> Sender: データを共通鍵で暗号化（AES-GCM等）
+    Sender ->> Sender: 共通鍵をReceiverの公開鍵で暗号化
+    Sender ->> Receiver: 暗号化された共通鍵 ＋ 暗号化されたデータ
+    Receiver ->> Receiver: 自分の秘密鍵で共通鍵を復号
+    Receiver ->> Receiver: 取り出した共通鍵でデータを復号
+```
+
+
+## デジタル署名
+データが「秘密鍵の持ち主によって作成され、その後改ざんされていないこと」を検証する仕組みである。
+
+1. 送信者はデータの **ハッシュ値** を計算する（データ全体ではなく固定長のハッシュに対して署名することで高速化する）。
+2. 送信者は自分の **秘密鍵** を使って署名を生成し、元データと一緒に送る。
+3. 受信者は送信者の **公開鍵** を使って署名を検証し、元データのハッシュ値と整合するかを確かめる。
+
+```mermaid
+sequenceDiagram
+    participant Signer as 署名者（Alice）
+    participant Verifier as 検証者（Bob）
+
+    Note over Signer: 秘密鍵で署名を作成
+    Signer ->> Signer: ハッシュ値を計算し、秘密鍵で署名を生成
+    Signer ->> Verifier: 元データ ＋ 署名
+    Note over Verifier: Aliceの公開鍵で検証
+    Verifier ->> Verifier: 元データからハッシュ値を計算
+    Verifier ->> Verifier: 公開鍵で署名を検証し一致を確認
+```
+
+### 暗号化と署名での鍵の役割の違い
+<table>
+  <thead>
+    <tr>
+      <th>操作</th>
+      <th>公開鍵を使う場面</th>
+      <th>秘密鍵を使う場面</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>暗号化</strong>（機密性）</td>
+      <td>送信者が暗号化するとき（受信者の公開鍵）</td>
+      <td>受信者が復号するとき（受信者の秘密鍵）</td>
+    </tr>
+    <tr>
+      <td><strong>デジタル署名</strong>（完全性・真正性）</td>
+      <td>受信者が署名を検証するとき（送信者の公開鍵）</td>
+      <td>送信者が署名を作成するとき（送信者の秘密鍵）</td>
+    </tr>
+  </tbody>
+</table>
+
+
+## 証明書
+公開鍵暗号やデジタル署名を使うとき、「そもそも手に入れたこの公開鍵は本当に相手の本物か？」という問題が残る。
+もし攻撃者が自分の公開鍵を相手のものと偽って渡してきた場合、暗号化も署名検証も突破されてしまう（中間者攻撃）。
+
+この問題を解決するのが **証明書（X.509証明書）** である。
+証明書は、**「この公開鍵は、確かにこの組織／ドメインのものである」という情報に対して、信頼できる第三者機関（認証局: CA）がデジタル署名を施したデータ** である。
+
+### X.509証明書の主な項目
+- **Subject（主体者）**: この証明書の持ち主の情報
+- **Issuer（発行者）**: この証明書に署名した認証局（CA）の情報
+- **Subject Public Key Info**: 持ち主の公開鍵とそのアルゴリズム
+- **Validity（有効期間）**: 開始日時（Not Before）と終了日時（Not After）
+- **SAN（Subject Alternative Name）**: この証明書が有効なドメイン名やIPアドレスの一覧
+- **Signature**: 上記の内容全体に対する認証局（CA）のデジタル署名
+
+
+## 暗号化例
+<details>
+<summary>OpenSSLで署名・検証と共通鍵暗号を試す</summary>
+
+`openssl` コマンドを使うと、鍵ペアの生成からデジタル署名・検証、共通鍵暗号までを手元で確認できる。
+
+### 1. Ed25519による鍵ペア作成とデジタル署名・検証
+```bash
+# 秘密鍵の生成
+user@host-vm:~$ openssl genpkey -algorithm ed25519 -out private.pem
+
+# 秘密鍵から公開鍵を抽出
+user@host-vm:~$ openssl pkey -in private.pem -pubout -out public.pem
+
+# 署名対象ファイルの作成と署名
+user@host-vm:~$ echo "important message" > message.txt
+user@host-vm:~$ openssl pkeyutl -sign -inkey private.pem -rawin -in message.txt -out sig.bin
+
+# 公開鍵を使った検証（成功時）
+user@host-vm:~$ openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in message.txt -sigfile sig.bin
+Signature Verified Successfully
+
+# ファイルを1文字でも改ざんすると検証に失敗する
+user@host-vm:~$ echo "important messagE" > message.txt
+user@host-vm:~$ openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in message.txt -sigfile sig.bin
+Signature Verification Failure
+```
+
+### 2. AESによる共通鍵暗号化と復号
+```bash
+# パスフレーズを用いたAES-256暗号化（PBKDF2で鍵導出）
+user@host-vm:~$ openssl enc -aes-256-cbc -pbkdf2 -in message.txt -out message.enc
+
+# 復号
+user@host-vm:~$ openssl enc -aes-256-cbc -pbkdf2 -d -in message.enc -out message_dec.txt
+```
+
+</details>
