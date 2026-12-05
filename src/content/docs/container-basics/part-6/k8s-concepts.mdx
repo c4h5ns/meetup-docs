@@ -1,0 +1,204 @@
+---
+title: Kubernetesの仕組みと用語
+---
+
+
+## クラスタ構成（アーキテクチャ）
+
+Kubernetesの実行環境全体を **クラスタ（Cluster）** と呼び、クラスタ全体を制御する **Control Plane** と、実際にコンテナを動かす **Worker Node** の2層に分かれる。
+
+```mermaid
+flowchart TB
+    User["管理者 / CI・CD<br/>（kubectl / YAML）"] --> API
+
+    subgraph CP["Control Plane（制御層）"]
+        API["kube-apiserver<br/>（すべての操作の窓口）"]
+        ETCD[("etcd<br/>（状態保存DB）")]
+        SCHED["kube-scheduler<br/>（配置先の決定）"]
+        CM["kube-controller-manager<br/>（制御ループの実行）"]
+
+        API <--> ETCD
+        API <--> SCHED
+        API <--> CM
+    end
+
+    subgraph N1["Worker Node 1"]
+        KL1["kubelet"]
+        KP1["kube-proxy"]
+        P1["Pod / Pod"]
+        KL1 --> P1
+    end
+
+    subgraph N2["Worker Node 2"]
+        KL2["kubelet"]
+        KP2["kube-proxy"]
+        P2["Pod / Pod"]
+        KL2 --> P2
+    end
+
+    API <--> KL1
+    API <--> KL2
+```
+
+### Control Plane（制御層）の主要コンポーネント
+- **`kube-apiserver`**: クラスタへのすべての操作（`kubectl` や他コンポーネントからの通信）を受け付けるREST APIの窓口。
+- **`etcd`**: クラスタの「あるべき状態」と「現在の状態」をすべて保存する分散キーバリューストア。
+- **`kube-scheduler`**: 新しく作成されたPodを、空きリソースや制約条件をもとにどのWorker Nodeへ配置するか決定する。
+- **`kube-controller-manager`**: DeploymentやReplicaSetなどの制御ループを実行し、あるべき状態と現在状態の差分を修復し続ける。
+
+### Worker Node（実行層）の主要コンポーネント
+- **`kubelet`**: 各ノード上で動き、Control Planeの指示を受けてコンテナの起動・停止・ヘルスチェックを行うエージェント。
+- **`kube-proxy`**: ノード上のネットワークルールを管理し、Service宛ての通信を適切なPodへ転送する。
+- **コンテナランタイム**: 実際にコンテナを実行するソフトウェア（`containerd` や `CRI-O` など）。
+
+---
+
+## 主要なリソース（用語）
+
+### 1. ワークロード系（コンテナを動かす仕組み）
+
+<table>
+  <thead>
+    <tr>
+      <th>用語</th>
+      <th>概要</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Pod</strong></td>
+      <td>Kubernetesにおけるデプロイの<strong>最小単位</strong>。1つ以上のコンテナをまとめた箱で、同じIPアドレスとボリュームを共有する。通常は「1 Pod ＝ 1 コンテナ」とし、ログ転送やプロキシなどを同居させる場合のみ複数コンテナ（サイドカーパターン）にする</td>
+    </tr>
+    <tr>
+      <td><strong>ReplicaSet</strong></td>
+      <td>指定した数（例: 3個）の同じPodが常に稼働している状態を維持するリソース。Podが落ちたら自動で作り直す</td>
+    </tr>
+    <tr>
+      <td><strong>Deployment</strong></td>
+      <td>ReplicaSetをさらに上位から管理し、<strong>ローリングアップデートやロールバック</strong> を宣言的に扱うリソース。ステートレスなWebアプリやAPIでは最も基本となる</td>
+    </tr>
+    <tr>
+      <td><strong>StatefulSet</strong></td>
+      <td>データベースなど「状態（データ）と固定の識別名」を持つアプリ向け。Podに連番の名前と個別の永続ストレージを紐づける</td>
+    </tr>
+    <tr>
+      <td><strong>DaemonSet</strong></td>
+      <td>クラスタ内の<strong>全Worker Nodeに1つずつ</strong>必ずPodを配置する仕組み。ログ収集エージェントや監視エージェントの配置に使う</td>
+    </tr>
+    <tr>
+      <td><strong>Job / CronJob</strong></td>
+      <td>処理が完了したら終了する一回限りのバッチ処理（<code>Job</code>）や、スケジュール定期実行（<code>CronJob</code>）を扱う</td>
+    </tr>
+  </tbody>
+</table>
+
+### 2. ネットワーク系（通信と外部公開）
+
+<table>
+  <thead>
+    <tr>
+      <th>用語</th>
+      <th>概要</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Service</strong></td>
+      <td>入れ替わるPod群の前に立ち、固定のDNS名と仮想IPを提供する負荷分散の仕組み。<br />・<code>ClusterIP</code>: クラスタ内部からのみアクセス可能（デフォルト）<br />・<code>NodePort</code>: 各Nodeの特定ポートで外部公開<br />・<code>LoadBalancer</code>: クラウドのロードバランサーを自動作成して外部公開</td>
+    </tr>
+    <tr>
+      <td><strong>Ingress / Gateway API</strong></td>
+      <td>HTTP/HTTPSのルーティング（例: <code>/api</code> はAPI用Serviceへ、<code>/</code> はフロント用Serviceへ）やTLS終端を行う。現在はIngressの後継としてより表現力の高い <strong>Gateway API</strong> への移行が進んでいる</td>
+    </tr>
+  </tbody>
+</table>
+
+### 3. 設定・ストレージ・整理系
+
+<table>
+  <thead>
+    <tr>
+      <th>用語</th>
+      <th>概要</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Namespace</strong></td>
+      <td>1つのクラスタ内を論理的に分割する名前空間。チーム別や環境別（<code>dev</code> / <code>staging</code>）でリソースや権限を分離できる</td>
+    </tr>
+    <tr>
+      <td><strong>ConfigMap</strong></td>
+      <td>機密ではない設定値（設定ファイルや環境変数）を保持し、Podへ注入するリソース</td>
+    </tr>
+    <tr>
+      <td><strong>Secret</strong></td>
+      <td>パスワードやAPIキー、TLS証明書などの機密情報を扱うリソース（標準ではBase64符号化のみのため、保存時の暗号化や外部シークレット管理と併用するのが実務の定石）</td>
+    </tr>
+    <tr>
+      <td><strong>PV / PVC</strong></td>
+      <td>永続ストレージの抽象化。クラスタ管理者が用意する実体（<strong>PersistentVolume</strong>）に対し、アプリ側が必要な容量を要求（<strong>PersistentVolumeClaim</strong>）してPodへマウントする</td>
+    </tr>
+  </tbody>
+</table>
+
+---
+
+<details>
+<summary>参考：マニフェスト（YAML）と kubectl コマンドの最小例</summary>
+
+Nginxコンテナを3レプリカで動かし、クラスタ内で負荷分散する最小限の定義例である。
+
+```yaml title="deployment-and-service.yaml"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-app
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: web-app
+  template:
+    metadata:
+      labels:
+        app: web-app
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-app-service
+spec:
+  type: ClusterIP
+  selector:
+    app: web-app
+  ports:
+    - port: 80
+      targetPort: 80
+```
+
+```bash
+# マニフェストをクラスタへ適用（宣言した状態へ反映）
+user@host-vm:~$ kubectl apply -f deployment-and-service.yaml
+
+# 稼働中のPod・Deployment・Serviceを確認
+user@host-vm:~$ kubectl get pods,deployments,services
+
+# 特定Podのログを確認
+user@host-vm:~$ kubectl logs <pod-name>
+```
+
+</details>

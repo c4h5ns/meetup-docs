@@ -1,0 +1,117 @@
+---
+title: （補足）Amazon ECSとの違い
+---
+
+実務でコンテナを本番運用する際、「Kubernetes（EKS / GKE等）を使うべきか、それともクラウド独自のマネージドサービスを使うべきか」は定番の選定テーマである。
+ここでは、AWSで広く採用されている **Amazon ECS** と Kubernetes の違いを中心に、第4回で扱った **Google Cloud Run** の立ち位置もあわせて整理する。
+
+---
+
+## Kubernetes と Amazon ECS（・Cloud Run）の比較
+
+<table>
+  <thead>
+    <tr>
+      <th>比較項目</th>
+      <th>Kubernetes（EKS / GKE 等）</th>
+      <th>Amazon ECS（Fargate / EC2）</th>
+      <th>Google Cloud Run（参考）</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>提供形態</strong></td>
+      <td>OSS標準（各クラウドがマネージドControl Planeを提供）</td>
+      <td>AWS専用のフルマネージドコンテナオーケストレーター</td>
+      <td>GCP専用のサーバーレスコンテナ実行基盤</td>
+    </tr>
+    <tr>
+      <td><strong>学習・運用コスト</strong></td>
+      <td><strong>高い</strong>（独自概念が多く、クラスタのバージョンアップ運用が必要）</td>
+      <td><strong>中程度</strong>（AWSのIAMやALBの知識があれば素直に扱える）</td>
+      <td><strong>低い</strong>（インフラ意識が最小限で、イメージ指定だけで公開可能）</td>
+    </tr>
+    <tr>
+      <td><strong>移植性</strong></td>
+      <td><strong>高い</strong>（マルチクラウド・オンプレミスで同じ定義が使える）</td>
+      <td>低い（AWSに密結合）</td>
+      <td>低い（GCPに密結合）</td>
+    </tr>
+    <tr>
+      <td><strong>拡張性・エコシステム</strong></td>
+      <td><strong>極めて豊富</strong>（Helm, Argo CD, Istio, Operatorなど）</td>
+      <td>AWSサービス（ALB, CloudWatch, IAM等）との統合が自然</td>
+      <td>シンプルで制約はあるが、HTTP駆動のWeb/APIには十分</td>
+    </tr>
+    <tr>
+      <td><strong>Control Plane費用</strong></td>
+      <td>クラスタ単位で月額固定費がかかる（EKS等）</td>
+      <td><strong>無料</strong>（実行するコンテナ／EC2分のみ課金）</td>
+      <td><strong>無料</strong>（リクエスト処理時のみ課金・ゼロスケール対応）</td>
+    </tr>
+  </tbody>
+</table>
+
+---
+
+## Kubernetes と Amazon ECS の概念・用語対応
+
+両者は設計思想こそ異なるものの、実現している役割には明確な対応関係がある。
+
+<table>
+  <thead>
+    <tr>
+      <th>役割</th>
+      <th>Kubernetes</th>
+      <th>Amazon ECS</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>実行環境の論理的なまとまり</td>
+      <td>Cluster</td>
+      <td>Cluster</td>
+    </tr>
+    <tr>
+      <td>コンテナの最小実行単位</td>
+      <td>Pod</td>
+      <td>Task</td>
+    </tr>
+    <tr>
+      <td>コンテナの設計図（イメージ・CPU・環境変数等）</td>
+      <td>Pod Template（Deployment内）</td>
+      <td>Task Definition（タスク定義）</td>
+    </tr>
+    <tr>
+      <td>レプリカ数維持・自動復旧・アップデート</td>
+      <td>Deployment ＋ ReplicaSet</td>
+      <td>ECS Service</td>
+    </tr>
+    <tr>
+      <td>コンテナを動かす計算基盤</td>
+      <td>Worker Node（EC2等）</td>
+      <td>EC2 または AWS Fargate</td>
+    </tr>
+    <tr>
+      <td>外部からのHTTPルーティング・負荷分散</td>
+      <td>Service ＋ Ingress / Gateway API</td>
+      <td>ALB（Application Load Balancer）</td>
+    </tr>
+  </tbody>
+</table>
+
+---
+
+## 選定の目安
+
+- **Amazon ECS（特にFargate）が向いているケース**
+  - インフラがAWSに統一されており、マルチクラウドの要件がない。
+  - インフラ専任チームが小さく、クラスタのバージョンアップやアドオン管理の負荷を抑えたい。
+  - AWSのIAM・ALB・CloudWatch等とシンプルに連携させたい。
+- **Kubernetes（EKS / GKE等）が向いているケース**
+  - マルチクラウドやオンプレミスを含めた共通のプラットフォームを構築したい。
+  - 複数チーム・多数のマイクロサービスを統一ルールで大規模に運用する。
+  - GitOps（Argo CD）、サービスメッシュ（Istio）、独自コントローラ（Operator）など豊富なCNCFエコシステムを活用したい。
+- **Google Cloud Run が向いているケース**
+  - HTTPリクエスト駆動のWebアプリ・API・軽量バッチを最小限の運用コストで動かしたい。
+  - トラフィックの波が大きく、アクセスがない時間帯のコストをゼロにしたい。

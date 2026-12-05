@@ -118,6 +118,29 @@ export default defineConfig({
                                 }
                             ]
                         },
+                        {
+                            label: '第6回',
+                            items: [
+                                {
+                                    slug: 'container-basics/part-6'
+                                },
+                                {
+                                    slug: 'container-basics/part-6/single-to-multi-server'
+                                },
+                                {
+                                    slug: 'container-basics/part-6/k8s-overview'
+                                },
+                                {
+                                    slug: 'container-basics/part-6/k8s-concepts'
+                                },
+                                {
+                                    slug: 'container-basics/part-6/comparison-ecs'
+                                },
+                                {
+                                    slug: 'container-basics/part-6/microservices'
+                                }
+                            ]
+                        },
                     ]
                 },
                 {
